@@ -31,6 +31,12 @@ export function LessonEditorModal({ courseId, open, onClose, onCreated }: Props)
   const [preview, setPreview] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState<string|null>(null);
+  
+  // AI Generation form state
+  const [showAIForm, setShowAIForm] = useState(false);
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiGradeLevel, setAiGradeLevel] = useState('');
+  const [aiAdditionalPrompt, setAiAdditionalPrompt] = useState('');
 
   if (!open) return null;
 
@@ -66,15 +72,58 @@ export function LessonEditorModal({ courseId, open, onClose, onCreated }: Props)
   }
 
   async function generateWithAI() {
-    // placeholder stub (will call Edge Function later)
+    if (!aiTopic.trim()) {
+      setError('Please enter a topic for AI generation');
+      return;
+    }
+    
     setAiLoading(true);
     setError(null);
     try {
-      // Simulate generation delay
-      await new Promise(r => setTimeout(r, 1000));
-      setContent(c => c + (c ? '\n\n' : '') + '# AI Generated Section\n\nThis is a placeholder generated outline. Replace with real content.');
-    } catch (e:any) {
-      setError(e.message);
+      console.log('Calling generate-lesson with:', {
+        topic: aiTopic,
+        gradeLevel: aiGradeLevel || 'General',
+        additionalPrompt: aiAdditionalPrompt || undefined
+      });
+      
+      // Use direct fetch instead of supabase.functions.invoke to avoid CORS issues
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-lesson`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({
+          topic: aiTopic,
+          gradeLevel: aiGradeLevel || 'General',
+          additionalPrompt: aiAdditionalPrompt || undefined
+        })
+      });
+      
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+      
+      const data = await response.json();
+      console.log('Function response:', data);
+      
+      // Use the generated content
+      if (data?.markdown) {
+        setContent(data.markdown);
+      }
+      if (data?.topic && !title) {
+        setTitle(`Lesson: ${data.topic}`);
+      }
+      
+      // Close AI form
+      setShowAIForm(false);
+      setAiTopic('');
+      setAiGradeLevel('');
+      setAiAdditionalPrompt('');
+      
+    } catch (e: any) {
+      console.error('AI generation error:', e);
+      setError(e.message || 'AI generation failed');
     } finally {
       setAiLoading(false);
     }
@@ -110,7 +159,7 @@ export function LessonEditorModal({ courseId, open, onClose, onCreated }: Props)
               <Upload size={14}/> Attach
               <input type="file" className="hidden" onChange={handleLocalFile} />
             </label>
-            <button disabled={aiLoading} onClick={generateWithAI} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded border bg-brand-50 text-brand-700 disabled:opacity-50"><Sparkles size={14}/> {aiLoading? 'Generating...' : 'AI Generate'}</button>
+            <button disabled={aiLoading} onClick={() => setShowAIForm(true)} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded border bg-brand-50 text-brand-700 disabled:opacity-50"><Sparkles size={14}/> {aiLoading? 'Generating...' : 'AI Generate'}</button>
           </div>
           <div className="grid md:grid-cols-2 gap-6">
             <div className={!preview? 'flex flex-col' : 'hidden'}>
@@ -139,6 +188,71 @@ export function LessonEditorModal({ courseId, open, onClose, onCreated }: Props)
           <button onClick={handleCreate} className="px-4 py-2 text-sm rounded bg-brand-600 text-white disabled:opacity-50" disabled={!title || !date}>Create Lesson</button>
         </div>
       </div>
+      
+      {/* AI Generation Form Modal */}
+      {showAIForm && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60">
+          <div className="bg-white w-full max-w-md rounded-xl shadow-lg">
+            <div className="flex items-center justify-between border-b px-6 py-4">
+              <h3 className="text-lg font-semibold">AI Lesson Generation</h3>
+              <button onClick={() => setShowAIForm(false)} className="p-2 rounded hover:bg-neutral-100"><X size={18}/></button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Topic *</label>
+                <input 
+                  value={aiTopic} 
+                  onChange={e => setAiTopic(e.target.value)} 
+                  placeholder="e.g., Photosynthesis, World War 2, Algebra"
+                  className="w-full px-3 py-2 border rounded"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Grade Level</label>
+                <select 
+                  value={aiGradeLevel} 
+                  onChange={e => setAiGradeLevel(e.target.value)}
+                  className="w-full px-3 py-2 border rounded"
+                >
+                  <option value="">Select grade level (optional)</option>
+                  <option value="Elementary (K-5)">Elementary (K-5)</option>
+                  <option value="Middle School (6-8)">Middle School (6-8)</option>
+                  <option value="High School (9-12)">High School (9-12)</option>
+                  <option value="College">College</option>
+                  <option value="Adult Education">Adult Education</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Additional Requirements</label>
+                <textarea 
+                  value={aiAdditionalPrompt} 
+                  onChange={e => setAiAdditionalPrompt(e.target.value)}
+                  placeholder="e.g., Include hands-on activities, focus on visual learners, include assessment rubric..."
+                  rows={3}
+                  className="w-full px-3 py-2 border rounded resize-none"
+                />
+              </div>
+              {error && <div className="text-sm text-red-600">{error}</div>}
+            </div>
+            <div className="flex justify-end gap-2 border-t px-6 py-4 bg-neutral-50 rounded-b-xl">
+              <button 
+                onClick={() => setShowAIForm(false)} 
+                className="px-4 py-2 text-sm rounded border"
+                disabled={aiLoading}
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={generateWithAI} 
+                className="px-4 py-2 text-sm rounded bg-brand-600 text-white disabled:opacity-50" 
+                disabled={!aiTopic.trim() || aiLoading}
+              >
+                {aiLoading ? 'Generating...' : 'Generate Lesson'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

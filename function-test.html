@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Function Test</title>
+</head>
+<body>
+    <h1>Test AI Functions</h1>
+    <button onclick="testLesson()">Test Lesson Generation</button>
+    <button onclick="testQuiz()">Test Quiz Generation</button>
+    <div id="result"></div>
+
+    <script>
+        async function testLesson() {
+            const result = document.getElementById('result');
+            result.innerHTML = 'Testing lesson...';
+            
+            try {
+                const response = await fetch('https://uidpdygxggapujrzomka.supabase.co/functions/v1/generate-lesson', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpZHBkeWd4Z2dhcHVqcnpvbWthIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk4OTMwMTAsImV4cCI6MjA3NTQ2OTAxMH0.oHFVMXW3tXxjqqhHCaL4a2t8oaN7HHujL-5xNvLF4sk'
+                    },
+                    body: JSON.stringify({
+                        topic: 'Test Topic',
+                        gradeLevel: 'High School'
+                    })
+                });
+                
+                const data = await response.json();
+                result.innerHTML = '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+            } catch (error) {
+                result.innerHTML = 'Error: ' + error.message;
+            }
+        }
+
+        async function testQuiz() {
+            const result = document.getElementById('result');
+            result.innerHTML = 'Testing quiz...';
+            
+            try {
+                const response = await fetch('https://uidpdygxggapujrzomka.supabase.co/functions/v1/generate-quiz', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpZHBkeWd4Z2dhcHVqcnpvbWthIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk4OTMwMTAsImV4cCI6MjA3NTQ2OTAxMH0.oHFVMXW3tXxjqqhHCaL4a2t8oaN7HHujL-5xNvLF4sk'
+                    },
+                    body: JSON.stringify({
+                        topic: 'Test Topic',
+                        count: 3
+                    })
+                });
+                
+                const data = await response.json();
+                result.innerHTML = '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+            } catch (error) {
+                result.innerHTML = 'Error: ' + error.message;
+            }
+        }
+    </script>
+</body>
+</html>

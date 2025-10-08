@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { Assignment, Lesson, QuizQuestion } from '../../domain/types';
-import { Plus } from 'lucide-react';
+import { Plus, Sparkles, X } from 'lucide-react';
 import LessonEditorModal from './LessonEditorModal';
 
 export function InstructorPanel({ courseId }: { courseId: string }) {
@@ -15,6 +15,18 @@ export function InstructorPanel({ courseId }: { courseId: string }) {
   const [activeQuizAssignment, setActiveQuizAssignment] = useState<string | null>(null);
   const [newQuestion, setNewQuestion] = useState({ type: 'mcq', prompt: '', choices: [''], answer: '' });
   const [quizQuestions, setQuizQuestions] = useState<Record<string, QuizQuestion[]>>({});
+  
+  // AI Quiz Generation state
+  const [showAIQuizForm, setShowAIQuizForm] = useState(false);
+  const [aiQuizLoading, setAiQuizLoading] = useState(false);
+  const [aiQuizForm, setAiQuizForm] = useState({
+    topic: '',
+    gradeLevel: '',
+    difficulty: 'intermediate',
+    questionCount: 5,
+    questionTypes: [] as string[],
+    additionalPrompt: ''
+  });
 
   async function createAssignment() {
     if (!assignmentForm.title) return;
@@ -62,6 +74,107 @@ export function InstructorPanel({ courseId }: { courseId: string }) {
     setNewQuestion({ type: newQuestion.type, prompt: '', choices: [''], answer: '' });
   }
 
+  async function generateAIQuiz() {
+    if (!aiQuizForm.topic.trim()) {
+      setError('Please enter a topic for AI quiz generation');
+      return;
+    }
+    
+    setAiQuizLoading(true);
+    setError(null);
+    
+    try {
+      // First create a quiz assignment
+      const assignmentData = await supabase.rpc('create_assignment', {
+        p_course_id: courseId,
+        p_title: `Quiz: ${aiQuizForm.topic}`,
+        p_type: 'quiz',
+        p_description: `AI-generated quiz on ${aiQuizForm.topic}`,
+        p_due_at: null,
+        p_max_points: aiQuizForm.questionCount * 10,
+        p_settings: {}
+      });
+      
+      if (assignmentData.error || !assignmentData.data) {
+        throw new Error(assignmentData.error?.message || 'Failed to create assignment');
+      }
+      
+      const newAssignment = assignmentData.data as Assignment;
+      setAssignments(a => [...a, newAssignment]);
+      
+      // Generate questions with AI
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-quiz`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({
+          topic: aiQuizForm.topic,
+          difficulty: aiQuizForm.difficulty,
+          count: aiQuizForm.questionCount,
+          gradeLevel: aiQuizForm.gradeLevel || undefined,
+          types: aiQuizForm.questionTypes.length > 0 ? aiQuizForm.questionTypes : undefined,
+          additionalPrompt: aiQuizForm.additionalPrompt || undefined
+        })
+      });
+      
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+      
+      const quizData = await response.json();
+      
+      // Add each generated question
+      if (quizData?.questions && Array.isArray(quizData.questions)) {
+        const generatedQuestions: QuizQuestion[] = [];
+        for (let i = 0; i < quizData.questions.length; i++) {
+          const q = quizData.questions[i];
+          const payload: any = {
+            p_assignment_id: newAssignment.id,
+            p_type: q.type,
+            p_prompt: q.prompt,
+          };
+          
+          if (q.type === 'mcq' && q.options) {
+            payload.p_options = { choices: q.options };
+            payload.p_answer = q.answer ? { value: q.answer } : null;
+          } else if (q.type === 'true_false') {
+            payload.p_answer = { value: q.answer === 'true' || q.answer === true };
+          } else if (q.type === 'fill_blank') {
+            payload.p_answer = { value: q.answer };
+          } else {
+            payload.p_answer = null;
+          }
+          
+          const { data: questionData, error: questionError } = await supabase.rpc('add_quiz_question', payload);
+          if (!questionError && questionData) {
+            generatedQuestions.push(questionData as QuizQuestion);
+          }
+        }
+        
+        setQuizQuestions(q => ({ ...q, [newAssignment.id]: generatedQuestions }));
+        setActiveQuizAssignment(newAssignment.id);
+      }
+      
+      // Close form and reset
+      setShowAIQuizForm(false);
+      setAiQuizForm({
+        topic: '',
+        gradeLevel: '',
+        difficulty: 'intermediate',
+        questionCount: 5,
+        questionTypes: [],
+        additionalPrompt: ''
+      });
+      
+    } catch (e: any) {
+      setError(e.message || 'AI quiz generation failed');
+    } finally {
+      setAiQuizLoading(false);
+    }
+  }
+
   useEffect(() => {
     (async () => {
       const { data: lessonRows } = await supabase.from('lessons').select('*').eq('course_id', courseId).order('lesson_date');
@@ -83,6 +196,7 @@ export function InstructorPanel({ courseId }: { courseId: string }) {
         <div className="flex gap-2">
           <button onClick={()=>setShowLessonModal(true)} className="flex items-center gap-1 bg-brand-600 text-white px-3 py-1.5 rounded hover:bg-brand-500 text-sm"><Plus size={16}/> Lesson</button>
           <button onClick={()=>setShowAssignment(true)} className="flex items-center gap-1 bg-neutral-800 text-white px-3 py-1.5 rounded hover:bg-neutral-700 text-sm"><Plus size={16}/> Assignment</button>
+          <button onClick={()=>setShowAIQuizForm(true)} className="flex items-center gap-1 bg-purple-600 text-white px-3 py-1.5 rounded hover:bg-purple-500 text-sm"><Sparkles size={16}/> AI Quiz</button>
         </div>
       </div>
 
@@ -193,6 +307,132 @@ export function InstructorPanel({ courseId }: { courseId: string }) {
                 </div>
               ))}
               {(quizQuestions[activeQuizAssignment]||[]).length===0 && <div className="text-sm text-neutral-500">No questions yet.</div>}
+            </div>
+          </div>
+        </div>
+      )}
+      
+      {/* AI Quiz Generation Modal */}
+      {showAIQuizForm && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-lg rounded-xl shadow-lg">
+            <div className="flex items-center justify-between border-b px-6 py-4">
+              <h3 className="text-lg font-semibold">AI Quiz Generation</h3>
+              <button onClick={() => setShowAIQuizForm(false)} className="p-2 rounded hover:bg-neutral-100"><X size={18}/></button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Topic *</label>
+                  <input 
+                    value={aiQuizForm.topic} 
+                    onChange={e => setAiQuizForm(f => ({...f, topic: e.target.value}))} 
+                    placeholder="e.g., Photosynthesis, World War 2"
+                    className="w-full px-3 py-2 border rounded"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Grade Level</label>
+                  <select 
+                    value={aiQuizForm.gradeLevel} 
+                    onChange={e => setAiQuizForm(f => ({...f, gradeLevel: e.target.value}))}
+                    className="w-full px-3 py-2 border rounded"
+                  >
+                    <option value="">Select grade level</option>
+                    <option value="Elementary (K-5)">Elementary (K-5)</option>
+                    <option value="Middle School (6-8)">Middle School (6-8)</option>
+                    <option value="High School (9-12)">High School (9-12)</option>
+                    <option value="College">College</option>
+                    <option value="Adult Education">Adult Education</option>
+                  </select>
+                </div>
+              </div>
+              
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Difficulty</label>
+                  <select 
+                    value={aiQuizForm.difficulty} 
+                    onChange={e => setAiQuizForm(f => ({...f, difficulty: e.target.value}))}
+                    className="w-full px-3 py-2 border rounded"
+                  >
+                    <option value="beginner">Beginner</option>
+                    <option value="intermediate">Intermediate</option>
+                    <option value="advanced">Advanced</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Number of Questions</label>
+                  <select 
+                    value={aiQuizForm.questionCount} 
+                    onChange={e => setAiQuizForm(f => ({...f, questionCount: parseInt(e.target.value)}))}
+                    className="w-full px-3 py-2 border rounded"
+                  >
+                    <option value="3">3 questions</option>
+                    <option value="5">5 questions</option>
+                    <option value="10">10 questions</option>
+                    <option value="15">15 questions</option>
+                    <option value="20">20 questions</option>
+                  </select>
+                </div>
+              </div>
+              
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Question Types (optional)</label>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { value: 'mcq', label: 'Multiple Choice' },
+                    { value: 'true_false', label: 'True/False' },
+                    { value: 'fill_blank', label: 'Fill in Blank' },
+                    { value: 'free_response', label: 'Free Response' }
+                  ].map(type => (
+                    <label key={type.value} className="flex items-center gap-1 text-sm">
+                      <input 
+                        type="checkbox" 
+                        checked={aiQuizForm.questionTypes.includes(type.value)}
+                        onChange={e => {
+                          if (e.target.checked) {
+                            setAiQuizForm(f => ({...f, questionTypes: [...f.questionTypes, type.value]}));
+                          } else {
+                            setAiQuizForm(f => ({...f, questionTypes: f.questionTypes.filter(t => t !== type.value)}));
+                          }
+                        }}
+                      />
+                      {type.label}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-neutral-500">Leave unchecked to let AI choose question types</p>
+              </div>
+              
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Additional Requirements</label>
+                <textarea 
+                  value={aiQuizForm.additionalPrompt} 
+                  onChange={e => setAiQuizForm(f => ({...f, additionalPrompt: e.target.value}))}
+                  placeholder="e.g., Focus on practical applications, include diagrams, test critical thinking..."
+                  rows={3}
+                  className="w-full px-3 py-2 border rounded resize-none"
+                />
+              </div>
+              
+              {error && <div className="text-sm text-red-600">{error}</div>}
+            </div>
+            <div className="flex justify-end gap-2 border-t px-6 py-4 bg-neutral-50 rounded-b-xl">
+              <button 
+                onClick={() => setShowAIQuizForm(false)} 
+                className="px-4 py-2 text-sm rounded border"
+                disabled={aiQuizLoading}
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={generateAIQuiz} 
+                className="px-4 py-2 text-sm rounded bg-purple-600 text-white disabled:opacity-50" 
+                disabled={!aiQuizForm.topic.trim() || aiQuizLoading}
+              >
+                {aiQuizLoading ? 'Generating...' : 'Generate Quiz'}
+              </button>
             </div>
           </div>
         </div>
