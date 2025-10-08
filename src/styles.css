@@ -1,0 +1,9 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Simple utility classes */
+.scrollbar-thin::-webkit-scrollbar { width: 6px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: theme('colors.neutral.300'); border-radius: 3px; }
+
+body { font-family: system-ui, sans-serif; }
