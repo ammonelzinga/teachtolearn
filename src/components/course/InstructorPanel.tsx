@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
-import { Assignment, Lesson, QuizQuestion } from '../../domain/types';
-import { Plus, Sparkles, X } from 'lucide-react';
+import { Assignment, Lesson, QuizQuestion, LessonOutline } from '../../domain/types';
+import { Plus, Sparkles, X, BookOpen } from 'lucide-react';
 import LessonEditorModal from './LessonEditorModal';
+import LessonOutlineModal from './LessonOutlineModal';
 
 export function InstructorPanel({ courseId }: { courseId: string }) {
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [lessonOutlines, setLessonOutlines] = useState<LessonOutline[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [showLessonModal, setShowLessonModal] = useState(false);
+  const [showLessonOutlineModal, setShowLessonOutlineModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAssignment, setShowAssignment] = useState(false);
   const [assignmentForm, setAssignmentForm] = useState({ title: '', type: 'standard', due: '', maxPoints: 100, description: '' });
@@ -179,6 +182,8 @@ export function InstructorPanel({ courseId }: { courseId: string }) {
     (async () => {
       const { data: lessonRows } = await supabase.from('lessons').select('*').eq('course_id', courseId).order('lesson_date');
       setLessons((lessonRows||[]) as Lesson[]);
+      const { data: outlineRows } = await supabase.from('lesson_outlines').select('*').eq('course_id', courseId).order('created_at');
+      setLessonOutlines((outlineRows||[]) as LessonOutline[]);
       const { data: assignmentRows } = await supabase.from('assignments').select('*').eq('course_id', courseId).order('due_at');
       setAssignments((assignmentRows||[]) as Assignment[]);
     })();
@@ -189,22 +194,47 @@ export function InstructorPanel({ courseId }: { courseId: string }) {
     setShowLessonModal(false);
   }
 
+  function handleLessonOutlineCreated(outline: LessonOutline) {
+    setLessonOutlines(l => [...l, outline]);
+    setShowLessonOutlineModal(false);
+  }
+
   return (
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold">Instructor Tools</h2>
         <div className="flex gap-2">
           <button onClick={()=>setShowLessonModal(true)} className="flex items-center gap-1 bg-brand-600 text-white px-3 py-1.5 rounded hover:bg-brand-500 text-sm"><Plus size={16}/> Lesson</button>
+          <button onClick={()=>setShowLessonOutlineModal(true)} className="flex items-center gap-1 bg-indigo-600 text-white px-3 py-1.5 rounded hover:bg-indigo-500 text-sm"><BookOpen size={16}/> Outline</button>
           <button onClick={()=>setShowAssignment(true)} className="flex items-center gap-1 bg-neutral-800 text-white px-3 py-1.5 rounded hover:bg-neutral-700 text-sm"><Plus size={16}/> Assignment</button>
           <button onClick={()=>setShowAIQuizForm(true)} className="flex items-center gap-1 bg-purple-600 text-white px-3 py-1.5 rounded hover:bg-purple-500 text-sm"><Sparkles size={16}/> AI Quiz</button>
         </div>
       </div>
 
       <section className="space-y-3">
-        <h3 className="font-medium text-neutral-700">Lessons</h3>
+        <h3 className="font-medium text-neutral-700">Lesson Outlines <span className="text-xs px-2 py-1 rounded bg-purple-100 text-purple-700">Instructor Only</span></h3>
+        <div className="grid gap-2">
+          {lessonOutlines.map(o => (
+            <div key={o.id} className="rounded border border-purple-200 bg-purple-50 p-3 text-sm">
+              <div className="flex items-start justify-between">
+                <div>
+                  <span className="font-medium">{o.title}</span>
+                  <div className="text-xs text-purple-600 mt-1">Topic: {o.topic}</div>
+                  {o.grade_level && <div className="text-xs text-neutral-500">Grade: {o.grade_level}</div>}
+                </div>
+                <div className="text-xs text-neutral-400">{new Date(o.created_at).toLocaleDateString()}</div>
+              </div>
+            </div>
+          ))}
+          {lessonOutlines.length === 0 && <div className="text-sm text-neutral-500">No lesson outlines yet. Create comprehensive teaching plans with AI assistance.</div>}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="font-medium text-neutral-700">Student Lessons</h3>
         <div className="grid gap-2">
           {lessons.map(l => <div key={l.id} className="rounded border border-neutral-200 bg-white p-3 text-sm"><span className="font-medium">{l.title}</span> <span className="text-neutral-500">({l.lesson_date})</span></div>)}
-          {lessons.length === 0 && <div className="text-sm text-neutral-500">No lessons yet.</div>}
+          {lessons.length === 0 && <div className="text-sm text-neutral-500">No student lessons yet.</div>}
         </div>
       </section>
 
@@ -217,6 +247,7 @@ export function InstructorPanel({ courseId }: { courseId: string }) {
       </section>
 
       <LessonEditorModal courseId={courseId} open={showLessonModal} onClose={()=>setShowLessonModal(false)} onCreated={handleLessonCreated} />
+      <LessonOutlineModal courseId={courseId} open={showLessonOutlineModal} onClose={()=>setShowLessonOutlineModal(false)} onCreated={handleLessonOutlineCreated} />
       {showAssignment && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-40">
           <div className="bg-white w-full max-w-2xl rounded-xl shadow p-6 space-y-5 max-h-[95vh] overflow-y-auto">

@@ -43,6 +43,27 @@ export interface Lesson {
   created_at: string;
 }
 
+export interface LessonOutline {
+  id: string;
+  course_id: string;
+  title: string;
+  topic: string;
+  grade_level?: string;
+  outline_content: {
+    overview?: string;
+    materials?: string;
+    structure?: string;
+    differentiation?: string;
+    assessment?: string;
+    extension?: string;
+    teacherNotes?: string;
+    fullOutline?: string;
+  };
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export type AssignmentType = 'standard' | 'quiz' | 'teach_ai';
 
 export interface Assignment {
